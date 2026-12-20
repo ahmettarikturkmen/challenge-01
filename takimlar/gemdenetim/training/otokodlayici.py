@@ -179,11 +179,12 @@ def main() -> int:
 
     onnx_yolu = a.cikti / "gemdenetim_ae_tidl.onnx"
     ornek = torch.zeros(1, 3, 256, 256, dtype=torch.float32)
-    torch.onnx.export(
-        graf, ornek, str(onnx_yolu),
-        opset_version=11, input_names=["goruntu"], output_names=["ae_harita"],
-        do_constant_folding=True,
-    )
+    export_kw = dict(opset_version=11, input_names=["goruntu"], output_names=["ae_harita"],
+                     do_constant_folding=True)
+    try:
+        torch.onnx.export(graf, ornek, str(onnx_yolu), dynamo=False, **export_kw)
+    except TypeError:
+        torch.onnx.export(graf, ornek, str(onnx_yolu), **export_kw)
     meta = {
         "yontem": "tidl_yerli_denoising_otokodlayici",
         "onnx": onnx_yolu.name,
