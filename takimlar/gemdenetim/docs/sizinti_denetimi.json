@@ -1,0 +1,42 @@
+{
+  "yontem": "256-bit dHash (16x17 gri yatay fark)",
+  "egitim_goruntu": 280,
+  "test_goruntu": 117,
+  "karsilastirilan_cift": 32760,
+  "uyari_esigi_bit": 16,
+  "en_kucuk_hamming_bit": 82,
+  "maks_benzerlik_yuzde": 67.97,
+  "sizinti_tespit_edildi": false,
+  "en_yakin_5_cift": [
+    {
+      "egitim": "263.jpg",
+      "test": "hali_0086.jpg",
+      "hamming_256": 82,
+      "benzerlik_yuzde": 67.97
+    },
+    {
+      "egitim": "137.jpg",
+      "test": "hali_0016.jpg",
+      "hamming_256": 83,
+      "benzerlik_yuzde": 67.58
+    },
+    {
+      "egitim": "251.jpg",
+      "test": "hali_0083.jpg",
+      "hamming_256": 83,
+      "benzerlik_yuzde": 67.58
+    },
+    {
+      "egitim": "270.jpg",
+      "test": "hali_0029.jpg",
+      "hamming_256": 84,
+      "benzerlik_yuzde": 67.19
+    },
+    {
+      "egitim": "263.jpg",
+      "test": "hali_0092.jpg",
+      "hamming_256": 85,
+      "benzerlik_yuzde": 66.8
+    }
+  ]
+}

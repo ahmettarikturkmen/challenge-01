@@ -165,7 +165,22 @@ def havuzlari_dwconv_yap(model: onnx.ModelProto) -> int:
     return sayac
 
 
-def donustur(model: onnx.ModelProto, havuz_dwconv: bool = False) -> tuple[onnx.ModelProto, int]:
+def girisi_uint8_yap(model: onnx.ModelProto) -> int:
+    """Grafik girişini uint8 yapıp başa Cast(FLOAT) düğümü ekler (A53 float kopyasını kaldırır)."""
+    giris = model.graph.input[0]
+    eski_ad = giris.name
+    float_ad = f"{eski_ad}_f32"
+    giris.type.tensor_type.elem_type = onnx.TensorProto.UINT8
+    for dugum in model.graph.node:
+        for i, inp in enumerate(dugum.input):
+            if inp == eski_ad:
+                dugum.input[i] = float_ad
+    cast_dugum = helper.make_node("Cast", [eski_ad], [float_ad], name="giris_u8_cast", to=onnx.TensorProto.FLOAT)
+    model.graph.node.insert(0, cast_dugum)
+    return 1
+
+
+def donustur(model: onnx.ModelProto, havuz_dwconv: bool = False, uint8_giris: bool = False) -> tuple[onnx.ModelProto, int]:
     baslaticilar = {b.name: b for b in model.graph.initializer}
     sayac = 0
     for dugum in model.graph.node:
@@ -191,6 +206,9 @@ def donustur(model: onnx.ModelProto, havuz_dwconv: bool = False) -> tuple[onnx.M
     if havuz_dwconv:
         del model.graph.value_info[:]
         sayac += havuzlari_dwconv_yap(model)
+    if uint8_giris:
+        del model.graph.value_info[:]
+        sayac += girisi_uint8_yap(model)
     del model.graph.value_info[:]
     model = onnx.shape_inference.infer_shapes(model)
     onnx.checker.check_model(model)
@@ -204,9 +222,11 @@ def main() -> int:
     p.add_argument("--dogrula", action="store_true")
     p.add_argument("--havuz-dwconv", action="store_true",
                    help="AveragePool 2x2 dugumlerini sabit 0.25 depthwise Conv 2x2'ye cevir")
+    p.add_argument("--uint8", action="store_true",
+                   help="Girdiyi uint8 + dahili Cast(FLOAT) yap (A53 float32 donusumunu kaldirir)")
     a = p.parse_args()
 
-    model, sayac = donustur(onnx.load(str(a.girdi)), havuz_dwconv=a.havuz_dwconv)
+    model, sayac = donustur(onnx.load(str(a.girdi)), havuz_dwconv=a.havuz_dwconv, uint8_giris=a.uint8)
     onnx.save(model, str(a.cikti))
     giris = [d.dim_value for d in model.graph.input[0].type.tensor_type.shape.dim]
     cikis = [d.dim_value for d in model.graph.output[0].type.tensor_type.shape.dim]

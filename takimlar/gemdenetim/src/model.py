@@ -90,9 +90,10 @@ def hazirla(rgb: np.ndarray, boyut: int = GIRIS_BOYUTU) -> np.ndarray:
     return boyutla(kare_kirp(rgb), boyut)
 
 
-def tensore_cevir(rgb256: np.ndarray) -> np.ndarray:
-    """(256, 256, 3) uint8 → (1, 3, 256, 256) float32, 0–255 aralığında."""
-    return np.ascontiguousarray(rgb256.transpose(2, 0, 1)[None].astype(np.float32))
+def tensore_cevir(rgb256: np.ndarray, uint8_mod: bool = False) -> np.ndarray:
+    """(256, 256, 3) uint8 → (1, 3, 256, 256) float32 ya da uint8, 0–255 aralığında."""
+    t = rgb256.transpose(2, 0, 1)[None]
+    return np.ascontiguousarray(t if uint8_mod else t.astype(np.float32))
 
 
 # --------------------------------------------------------------------------- son işleme
@@ -289,6 +290,7 @@ class GemDenetim:
         self.saglayici = self.oturum.get_providers()[0]
         self.tidl_kullaniliyor = self.saglayici == "TIDLExecutionProvider"
         self.giris_adi = self.oturum.get_inputs()[0].name
+        self.giris_uint8 = self.oturum.get_inputs()[0].type == "tensor(uint8)"
         # TIDL modeli 260x260 girdi bekler (sağ/alt 4 sıfır piksel; çıktıyı etkilemez, tidl_uyumlu.py)
         self.giris_boyutu = self.oturum.get_inputs()[0].shape[2:]
         if ayrinti and self.uyari:
@@ -315,7 +317,7 @@ class GemDenetim:
         """Ham RGB görüntüyü işler. (skor, normalize harita, aşama süreleri ms) döndürür."""
         t0 = time.perf_counter()
         rgb256 = hazirla(rgb)
-        tensor = tensore_cevir(rgb256)
+        tensor = tensore_cevir(rgb256, uint8_mod=self.giris_uint8)
         t1 = time.perf_counter()
         # Heterojen eş-yürütme: C7x+MMA (GIL serbest) çalışırken ARM A53 eşzamanlı CIE-Lab kolunu hesaplar
         renk_gorev = self._renk_havuz.submit(self._renk_hesapla, rgb256) if self._renk_havuz else None
@@ -336,11 +338,187 @@ class GemDenetim:
         """True: kusurlu (anomali)."""
         return skor > self.esik
 
+    def sahada_kalibre_et(self, saglam_goruntuler: list[np.ndarray], ksize_64: int = 7,
+                          w: float = 0.50, emniyet_carpani: float = 1.05) -> dict:
+        """Sahada 2 saniyede yeni ürün/kumaşa hızlı uyarlama (göster-öğret).
+
+        Yalnızca operatörün gösterdiği sağlam görüntülerden görüntüye göreli CIE-Lab
+        kovaryansını, kantillerini ve birleşik karar eşiğini kart üzerinde çevrimdışı günceller.
+        """
+        t0 = time.perf_counter()
+        if len(saglam_goruntuler) < 3:
+            raise ValueError("Sahada kalibrasyon için en az 3 sağlam görüntü gerekir")
+        hazirlar = [hazirla(g) for g in saglam_goruntuler]
+        oz = np.stack([renk_ozellik_56(g, ksize_64) for g in hazirlar]).reshape(-1, 3)
+        cov = np.cov(oz.T) + np.eye(3, dtype=np.float32) * 1e-4
+        inv_cov = np.linalg.inv(cov).astype(np.float32)
+        m2_list = [np.sum((renk_ozellik_56(g, ksize_64) @ inv_cov) * renk_ozellik_56(g, ksize_64),
+                          axis=-1, dtype=np.float32) for g in hazirlar]
+        m2_arr = np.stack(m2_list)
+        q_bas = float(np.quantile(m2_arr, 0.90))
+        q_son = float(np.quantile(m2_arr, 0.995))
+        self._renk_inv_cov = inv_cov
+        self.renk_ayari = {
+            "yontem": "sahada_kalibre_cie_lab", "ksize_64": ksize_64,
+            "inv_cov": inv_cov.tolist(), "q_bas": q_bas, "q_son": q_son, "w": w,
+        }
+        if self._renk_havuz is None:
+            self._renk_havuz = ThreadPoolExecutor(max_workers=1)
+            weakref.finalize(self, self._renk_havuz.shutdown, wait=False)
+        skorlar = [self.skorla(g)[0] for g in hazirlar]
+        yeni_esik = float(max(skorlar) * emniyet_carpani)
+        self.esik = yeni_esik
+        return {
+            "ornek_sayisi": len(hazirlar),
+            "sure_ms": round((time.perf_counter() - t0) * 1000, 1),
+            "yeni_esik": round(yeni_esik, 4),
+            "saglam_maks_skor": round(float(max(skorlar)), 4),
+            "renk_q_bas": round(q_bas, 4),
+            "renk_q_son": round(q_son, 4),
+        }
+
     def kapat(self) -> None:
         """Arka plan renk kolu iş parçacığı havuzunu temiz kapatır."""
         if self._renk_havuz is not None:
             self._renk_havuz.shutdown(wait=False)
             self._renk_havuz = None
+
+
+class UcKolluGemDenetim:
+    """v4 3-Kollu Heterojen Mimari: C7x_1 (PDN-S) || C7x_2 (TIDL Otokodlayıcı) || ARM A53 (CIE-Lab).
+
+    Tek karede üç tamamlayıcı donanım motoru eşzamanlı yürütülür:
+      1. C7x_1 + MMA (core_number=1): PDN-S yerel yüksek frekanslı doku kusurları (~71 ms)
+      2. C7x_2 + MMA (core_number=2): TIDL-yerli Denoising Otokodlayıcı küresel/mantıksal kusurlar (~6-12 ms)
+      3. ARM Cortex-A53            : Görüntüye göreli CIE-Lab renk/ton sapmaları (~11 ms)
+    C7x_2 ve A53 süreleri C7x_1'in 71 ms penceresine tamamen gömüldüğü için sıfır ek gecikmeyle
+    doku + mantıksal + renk anomalileri aynı anda yakalanır.
+    """
+
+    def __init__(self, model_dizini: str | Path = MODEL_DIZINI, ae_dizini: str | Path | None = None,
+                 mod: str = "tidl", renk_kolu: bool = True, ae_w: float | None = None):
+        import onnxruntime as ort
+
+        self.model_dizini = Path(model_dizini)
+        self.pdn = GemDenetim(self.model_dizini, mod=mod, ayrinti=False,
+                              core_number=1 if mod == "tidl" else None, renk_kolu=renk_kolu)
+        self.esik = self.pdn.esik
+        self.ae_dizini = Path(ae_dizini) if ae_dizini else self.model_dizini / "ae"
+        self.ae_oturum = None
+        self.ae_tidl = False
+        self.ae_q_bas = 0.0
+        self.ae_q_son = 1.0
+        self.ae_w = 0.25 if ae_w is None else float(ae_w)
+        self.ae_giris_adi = ""
+        self._ae_havuz: ThreadPoolExecutor | None = None
+
+        bilgi_yolu = self.ae_dizini / "ae_bilgi.json"
+        if bilgi_yolu.is_file():
+            bilgi = json.loads(bilgi_yolu.read_text(encoding="utf-8"))
+            self.ae_q_bas = float(bilgi["q_bas"])
+            self.ae_q_son = float(bilgi["q_son"])
+            if ae_w is None:
+                self.ae_w = float(bilgi.get("w", 0.25))
+            ae_onnx = self.ae_dizini / bilgi["onnx"]
+            ae_art = self.ae_dizini / bilgi.get("artifacts", "artifacts/ae_int8")
+            sec = ort.SessionOptions()
+            sec.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+            sec.log_severity_level = 3
+            if mod == "tidl" and "TIDLExecutionProvider" in ort.get_available_providers() and ae_art.is_dir():
+                try:
+                    self.ae_oturum = ort.InferenceSession(
+                        str(ae_onnx),
+                        providers=["TIDLExecutionProvider", "CPUExecutionProvider"],
+                        provider_options=[{"artifacts_folder": str(ae_art), "debug_level": 0, "core_number": 2}, {}],
+                        sess_options=sec,
+                    )
+                    self.ae_tidl = self.ae_oturum.get_providers()[0] == "TIDLExecutionProvider"
+                except Exception:  # noqa: BLE001
+                    self.ae_oturum = None
+            if self.ae_oturum is None and ae_onnx.is_file():
+                self.ae_oturum = ort.InferenceSession(str(ae_onnx), providers=["CPUExecutionProvider"], sess_options=sec)
+            if self.ae_oturum is not None:
+                self.ae_giris_adi = self.ae_oturum.get_inputs()[0].name
+                self._ae_havuz = ThreadPoolExecutor(max_workers=1)
+                weakref.finalize(self, self._ae_havuz.shutdown, wait=False)
+
+    def _ae_harita(self, tensor256: np.ndarray) -> tuple[np.ndarray, float]:
+        t0 = time.perf_counter()
+        cik = self.ae_oturum.run(None, {self.ae_giris_adi: tensor256})[0]
+        h64 = cik.reshape(cik.shape[-2], cik.shape[-1]).astype(np.float32)
+        h56 = h64[4:60, 4:60] if h64.shape == (64, 64) else h64
+        return haritayi_normalle(h56, self.ae_q_bas, self.ae_q_son), (time.perf_counter() - t0) * 1000
+
+    def skorla(self, rgb: np.ndarray) -> tuple[float, np.ndarray, dict]:
+        """C7x_1 (PDN-S) || C7x_2 (AE) || A53 (CIE-Lab) tek karede eşzamanlı çalıştırır."""
+        t0 = time.perf_counter()
+        rgb256 = hazirla(rgb)
+        tensor_pdn = tensore_cevir(rgb256, uint8_mod=self.pdn.giris_uint8)
+        tensor_ae = tensor_pdn if not self.pdn.giris_uint8 else tensore_cevir(rgb256, uint8_mod=False)
+        t1 = time.perf_counter()
+
+        ae_gorev = self._ae_havuz.submit(self._ae_harita, tensor_ae) if self._ae_havuz else None
+        renk_gorev = self.pdn._renk_havuz.submit(self.pdn._renk_hesapla, rgb256) if self.pdn._renk_havuz else None
+        ham = self.pdn.ham_harita(tensor_pdn)
+        t2 = time.perf_counter()
+
+        harita = haritayi_normalle(ham, self.pdn.q_bas, self.pdn.q_son)
+        if renk_gorev is not None:
+            renk_h = renk_gorev.result()
+            w_r = float(self.pdn.renk_ayari.get("w", 0.5))
+            harita = harita + w_r * np.maximum(renk_h, 0.0)
+        ae_ms = 0.0
+        if ae_gorev is not None:
+            ae_h, ae_ms = ae_gorev.result()
+            harita = harita + self.ae_w * np.maximum(ae_h, 0.0)
+        skor = harita_skoru(harita, self.pdn.skor_havuz)
+        t3 = time.perf_counter()
+        sureler = {
+            "onisleme": (t1 - t0) * 1000, "model": (t2 - t1) * 1000,
+            "ae_c7x2": ae_ms, "sonisleme": (t3 - t2) * 1000,
+        }
+        sureler["toplam"] = sureler["onisleme"] + sureler["model"] + sureler["sonisleme"]
+        return skor, harita, sureler
+
+    def kapat(self) -> None:
+        self.pdn.kapat()
+        if self._ae_havuz is not None:
+            self._ae_havuz.shutdown(wait=False)
+            self._ae_havuz = None
+
+
+class CiftCekirdekKaroGemDenetim:
+    """2×2 Yüksek Çözünürlüklü SAHI-Edge Karo Hattı (512×512 → 4 × 256×256, 2×C7x paralel).
+
+    İnce iplik ve 2–5 piksellik metal mikro çizikleri için 512×512 kareyi 4 adet 256×256
+    karoya böler; 2 karoyu C7x_1'e, 2 karoyu C7x_2'ye paralel gönderip 112×112 yüksek
+    çözünürlüklü anomali haritasında birleştirir.
+    """
+
+    def __init__(self, model_dizini: str | Path = MODEL_DIZINI, artifacts: str | Path | None = None,
+                 renk_kolu: bool = True):
+        self.cift = CiftCekirdekGemDenetim(model_dizini, artifacts=artifacts, cekirdekler=(1, 2), renk_kolu=renk_kolu)
+        self.esik = self.cift.esik
+
+    def skorla_512(self, rgb: np.ndarray) -> tuple[float, np.ndarray, dict]:
+        t0 = time.perf_counter()
+        rgb512 = hazirla(rgb, boyut=512)
+        karolar = [
+            rgb512[0:256, 0:256], rgb512[0:256, 256:512],
+            rgb512[256:512, 0:256], rgb512[256:512, 256:512],
+        ]
+        sonuclar, par_sn = self.cift.toplu_skorla(karolar)
+        h112 = np.zeros((112, 112), dtype=np.float32)
+        h112[0:56, 0:56] = sonuclar[0][1]
+        h112[0:56, 56:112] = sonuclar[1][1]
+        h112[56:112, 0:56] = sonuclar[2][1]
+        h112[56:112, 56:112] = sonuclar[3][1]
+        skor = float(max(r[0] for r in sonuclar))
+        toplam_ms = (time.perf_counter() - t0) * 1000
+        return skor, h112, {"paralel_2xc7x_ms": par_sn * 1000, "toplam": toplam_ms}
+
+    def kapat(self) -> None:
+        self.cift.kapat()
 
 
 class CiftCekirdekGemDenetim:
