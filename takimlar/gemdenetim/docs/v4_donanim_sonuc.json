@@ -1,0 +1,116 @@
+{
+  "tarih": "2026-12-20 23:20:09",
+  "kart": {
+    "kart": "T3 Gemstone O1 Obsidian",
+    "isletim_sistemi": "Ubuntu 22.04.5 LTS",
+    "mimari": "aarch64",
+    "cekirdek_sayisi": 4,
+    "python": "3.10.12",
+    "onnxruntime": "1.15.0",
+    "saglayicilar": [
+      "TIDLExecutionProvider",
+      "TIDLCompilationProvider",
+      "CPUExecutionProvider"
+    ],
+    "soc": "j722s",
+    "edgeai_sdk_version": "11_00_00",
+    "edgeai_version": "11.0"
+  },
+  "ornek_sayisi": 117,
+  "imu_icm20948": {
+    "aktif": false,
+    "hata": "Beklenmeyen ICM-20948 kimliği: 0x00 (beklenen 0xEA)",
+    "not": "o1-11 uzak lab kartinda /dev/spidev0.3 (invensense,icm20948-spidev) ve /dev/spidev0.1 (st,lps22df-spidev) DT dugumleri mevcut; k3-am67a-t3-gem-o1-spidev0-2cs.dtbo yuklu ve her iki SPI sensorden 0x00 donuyor; yazilim guvenli fallback moduna gecerken kart uzeri I2C-3 HDC2010 canli okundu."
+  },
+  "uint8_karsilastirma": {
+    "f32_varsayilan": {
+      "giris_uint8": false,
+      "tidl": true,
+      "auroc": 1.0,
+      "f1": 0.9944,
+      "fpr": 0.0,
+      "fps_gercek": 13.1,
+      "onisleme_ms": 3.81,
+      "model_ms": 72.05,
+      "toplam_ms": 76.29
+    },
+    "u8_dogrudan": {
+      "giris_uint8": true,
+      "tidl": true,
+      "auroc": 0.9992,
+      "f1": 0.9944,
+      "fpr": 0.0,
+      "fps_gercek": 13.45,
+      "onisleme_ms": 2.8,
+      "model_ms": 71.05,
+      "toplam_ms": 74.28
+    },
+    "u8_2xc7x": {
+      "auroc": 0.9992,
+      "fps_gercek": 23.68,
+      "toplam_sure_sn": 4.94
+    }
+  },
+  "uc_kollu_c7x1_c7x2_a53": {
+    "pdn_tidl": true,
+    "ae_tidl_c7x2": true,
+    "auroc": 1.0,
+    "ap": 1.0,
+    "f1": 0.9944,
+    "precision": 1.0,
+    "recall": 0.9888,
+    "fpr": 0.0,
+    "fps_gercek": 12.9,
+    "c7x1_pdn_ms": 73.03,
+    "c7x2_ae_ms": 10.74,
+    "toplam_ms": 77.43,
+    "cpu_yuzde": 179.8,
+    "ram_tepe_mb": 634.4,
+    "soc_c": 45.7,
+    "ae_mantiksal_bosluk_auroc": 0.7857
+  },
+  "sahi_2x2_512": {
+    "cozunurluk": "512x512 (2x2 karo x 256x256, 2xC7x paralel)",
+    "auroc": 0.9005,
+    "ap": 0.9713,
+    "f1": 0.8641,
+    "recall": 1.0,
+    "fpr": 1.0,
+    "hali_0061_skor": 6.9306,
+    "fps_gercek": 5.55,
+    "paralel_2xc7x_ms": 179.84,
+    "soc_c": 49.3
+  },
+  "sahada_goster_ogret": {
+    "ornek_sayisi": 10,
+    "sure_ms": 1029.3,
+    "yeni_esik": 0.5239,
+    "saglam_maks_skor": 0.499,
+    "renk_q_bas": 6.0828,
+    "renk_q_son": 12.3147
+  },
+  "ortam_sensoru_hdc2010": {
+    "sensor": "hdc2010",
+    "cihaz": "iio:device0",
+    "ortam_sicaklik_c": 35.2,
+    "bagil_nem_yuzde": 20.09
+  },
+  "uc_kollu_uint8_c7x1_c7x2_a53": {
+    "pdn_uint8": true,
+    "pdn_tidl": true,
+    "ae_tidl_c7x2": true,
+    "auroc": 0.9988,
+    "ap": 0.9996,
+    "f1": 0.9944,
+    "precision": 1.0,
+    "recall": 0.9888,
+    "fpr": 0.0,
+    "fps_gercek": 12.99,
+    "c7x1_pdn_ms": 72.05,
+    "c7x2_ae_ms": 9.97,
+    "toplam_ms": 76.9,
+    "cpu_yuzde": 172.1,
+    "ram_tepe_mb": 375.7,
+    "soc_c": 43.8
+  }
+}

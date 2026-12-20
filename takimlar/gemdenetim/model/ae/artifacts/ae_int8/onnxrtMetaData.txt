@@ -1,0 +1,13 @@
+numGraphNodes=33
+0:subGraphName=subgraph_0
+0:numInputs=1
+0:numOutputs=1
+0:inputIdx=0
+0:inDataNames=goruntu
+0:outDataNames=/ae/dec4/dec4.2/Conv_output_0
+1:subGraphName=subgraph_1
+1:numInputs=2
+1:numOutputs=1
+1:inputIdx=0,2
+1:inDataNames=/kucult/AveragePool_output_0,/ae/dec4/dec4.2/Conv_output_0
+1:outDataNames=ae_harita

@@ -1,0 +1,24 @@
+{
+  "onnx_dugum": 23,
+  "alt_grafik_dosyalari": [
+    "subgraph_0_tidl_net.bin"
+  ],
+  "tidl_dugum": 23,
+  "cpu_dugum": 0,
+  "cpu_dugumleri": [],
+  "ad": "int8_u8",
+  "tensor_bits": 8,
+  "karma16_son_dugum": 0,
+  "kalibrasyon_kare": 6,
+  "sentetik_oran": 0.25,
+  "derleme_sn": 955.3,
+  "secenekler": {
+    "tensor_bits": 8,
+    "accuracy_level": 0,
+    "debug_level": 1,
+    "advanced_options:calibration_frames": 6,
+    "advanced_options:add_data_convert_ops": 3,
+    "advanced_options:quantization_scale_type": 4,
+    "advanced_options:calibration_iterations": 1
+  }
+}

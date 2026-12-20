@@ -118,6 +118,33 @@ def en_yuksek_sicaklik() -> float | None:
     return max(degerler) if degerler else None
 
 
+def ortam_sensoru_hdc2010() -> dict | None:
+    """Kart üzeri TI HDC2010 (I2C-3 @ 0x41, Linux IIO) ortam sıcaklığı ve bağıl nem okuması.
+
+    Endüstriyel hatlarda pano içi aşırı ısınma veya yoğuşma kaynaklı lens buğulanmasını
+    izlemek için ek kütüphane gerektirmeden /sys/bus/iio altından okur.
+    """
+    for cihaz in sorted(Path("/sys/bus/iio/devices").glob("iio:device*")):
+        ad = (_oku(str(cihaz / "name")) or "").strip().lower()
+        if "hdc2010" not in ad:
+            continue
+        try:
+            t_raw = float((_oku(str(cihaz / "in_temp_raw")) or "").strip())
+            t_off = float((_oku(str(cihaz / "in_temp_offset")) or "0").strip())
+            t_scl = float((_oku(str(cihaz / "in_temp_scale")) or "1").strip())
+            h_raw = float((_oku(str(cihaz / "in_humidityrelative_raw")) or "").strip())
+            h_scl = float((_oku(str(cihaz / "in_humidityrelative_scale")) or "1").strip())
+            return {
+                "sensor": ad,
+                "cihaz": cihaz.name,
+                "ortam_sicaklik_c": round((t_raw + t_off) * t_scl / 1000.0, 2),
+                "bagil_nem_yuzde": round(h_raw * h_scl / 1000.0, 2),
+            }
+        except ValueError:
+            return None
+    return None
+
+
 # --------------------------------------------------------------------------- kart bilgisi
 
 def kart_bilgisi() -> dict:

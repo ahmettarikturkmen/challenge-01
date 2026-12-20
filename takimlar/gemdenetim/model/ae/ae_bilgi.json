@@ -1,0 +1,11 @@
+{
+  "yontem": "tidl_yerli_denoising_otokodlayici",
+  "onnx": "gemdenetim_ae_tidl.onnx",
+  "artifacts": "artifacts/ae_int8",
+  "q_bas": 0.008816183544695377,
+  "q_son": 0.02228153683245182,
+  "w": 0.25,
+  "parametre": 246019,
+  "egitim_ornek": 250,
+  "dogrulama_ornek": 30
+}
