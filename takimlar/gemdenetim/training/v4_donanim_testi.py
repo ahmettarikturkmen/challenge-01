@@ -31,6 +31,7 @@ from model import (  # noqa: E402
     GemDenetim,
     UcKolluGemDenetim,
     goruntu_oku,
+    hazirla,
 )
 from sistem import IslemCpuOlcer, en_yuksek_sicaklik, islem_bellegi_mb, kart_bilgisi  # noqa: E402
 
@@ -124,9 +125,7 @@ def _uc_kollu_testi(goruntuler: list[np.ndarray], y: np.ndarray, ae_dizini: Path
     saglamlar = [g for g, e in zip(goruntuler, y) if e == 0]
     ae_s_norm, ae_s_cut = [], []
     for g in saglamlar:
-        rgb256 = g if g.shape[:2] == (256, 256) else np.asarray(
-            __import__("PIL.Image", fromlist=["Image"]).Image.fromarray(g).resize((256, 256))
-        )
+        rgb256 = hazirla(g)
         t_n = rgb256.transpose(2, 0, 1)[None].astype(np.float32)
         h_n, _ = m._ae_harita(t_n)
         ae_s_norm.append(float(h_n.max()))
