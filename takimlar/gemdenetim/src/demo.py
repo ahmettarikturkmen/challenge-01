@@ -40,6 +40,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from gpio_cikis import GpioAlarmCikisi  # noqa: E402
+from imu_kapisi import ImuTitresimKapisi  # noqa: E402
 from model import MODEL_DIZINI, GemDenetim, bgr_oku, kare_kirp, kusur_ozeti, tam_boy_harita  # noqa: E402
 from sistem import IslemCpuOlcer, en_yuksek_sicaklik, islem_bellegi_mb  # noqa: E402
 
@@ -674,10 +676,23 @@ def main() -> int:
     ayristirici.add_argument("--web-port", type=int, default=0,
                              help="ekransız yerel ağ / SSH port yönlendirme canlı MJPEG + SCADA paneli (ör. 8765)")
     ayristirici.add_argument("--web-host", default="127.0.0.1", help="web paneli dinleme adresi")
+    ayristirici.add_argument("--imu", action="store_true",
+                             help="kart üstü ICM-20948 SPI IMU titreşim/bulanıklık kapısını etkinleştir")
+    ayristirici.add_argument("--gpio-hat", type=int, default=None,
+                             help="kusur anında HIGH çekilecek 40-pin GPIO hattı (isteğe bağlı)")
     ayristirici.add_argument("--tam-ekran", action="store_true")
     a = ayristirici.parse_args()
 
     model = GemDenetim(a.model_dizini, mod=a.mod)
+    imu = ImuTitresimKapisi() if a.imu else None
+    if imu is not None:
+        kal = imu.durgun_kalibre_et(50, 0.01)
+        if kal.get("aktif"):
+            imu.baslat(100.0)
+            print(f"IMU aktif ({kal['chip_id']}, esik={kal['ivme_esik_g']}g)", flush=True)
+        else:
+            print(f"IMU pasif ({kal.get('hata', 'bulunamadi')})", flush=True)
+    gpio = GpioAlarmCikisi(hat=a.gpio_hat) if a.gpio_hat is not None else None
     kaynak = Kaynak(a.kaynak, a.kare_hizi, a.dongu)
     web = WebYayin(a.web_host, a.web_port) if a.web_port > 0 else None
     print(f"Sağlayıcı: {model.saglayici} | kaynak: {a.kaynak} ({kaynak.fps:.1f} FPS) | "
@@ -724,7 +739,11 @@ def main() -> int:
             son_skorlar.append(skor)
             son_sureler.append(sure)
             karar_skoru = float(np.median(son_skorlar))
-            anormal = model.karar(karar_skoru)
+            imu_bilgi = imu.durum() if imu is not None else {"aktif": False, "titresim_var": False}
+            titresim_bastirildi = bool(imu_bilgi.get("titresim_var"))
+            anormal = (not titresim_bastirildi) and model.karar(karar_skoru)
+            if gpio is not None:
+                gpio.ayarla(anormal)
             if anormal:
                 kusurlu_kare += 1
             ozet = kusur_ozeti(harita, model.esik)
@@ -769,6 +788,7 @@ def main() -> int:
                     "saglayici": model.saglayici, "simulasyon": kaynak.simulasyon,
                     "kare_adi": kaynak.son_ad, "toplam_kare": toplam_kare, "kusurlu_kare": kusurlu_kare,
                     "kusur_orani_yuzde": round(100.0 * kusurlu_kare / max(toplam_kare, 1), 2),
+                    "imu": imu_bilgi, "titresim_bastirildi": titresim_bastirildi,
                     "gecmis": list(skor_gecmisi), "kusur_gunlugu": list(kusur_gunlugu),
                 })
             if a.kaydet:
@@ -786,6 +806,11 @@ def main() -> int:
         pass
     if web is not None:
         web.kapat()
+    if imu is not None:
+        imu.kapat()
+    if gpio is not None:
+        gpio.kapat()
+    model.kapat()
     if yazici is not None:
         yazici.release()
     if toplam_kare == 0:

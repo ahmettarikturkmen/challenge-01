@@ -94,8 +94,11 @@ def derle(onnx_yolu: str, secenekler: dict, girdiler: list) -> None:
                                   provider_options=[secenekler, {}], sess_options=oturum_secenekleri)
     giris = oturum.get_inputs()[0]
     hedef_boyut = giris.shape[2]  # TIDL modeli 260 bekler (tidl_uyumlu.py)
+    u8_mi = giris.type == "tensor(uint8)"
     for g in girdiler:  # kalibrasyon: derleyici her karede aktivasyon aralıklarını toplar
         g = np.pad(g, ((0, 0), (0, 0), (0, hedef_boyut - g.shape[2]), (0, hedef_boyut - g.shape[3])))
+        if u8_mi:
+            g = np.clip(g, 0, 255).astype(np.uint8)
         oturum.run(None, {giris.name: g})
     del oturum  # artifacts oturum kapanınca yazılır
 
